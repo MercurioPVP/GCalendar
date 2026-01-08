@@ -625,20 +625,8 @@ async def post_shutdown(app) -> None:
     logger.info("Bot application shutting down")
 
 
-async def main() -> None:
-    if not TELEGRAM_BOT_TOKEN:
-        raise RuntimeError(
-            "Не найден TELEGRAM_BOT_TOKEN в переменных окружения. "
-            "Создай файл .env и задай TELEGRAM_BOT_TOKEN=..."
-        )
-
-    app = (
-        ApplicationBuilder()
-        .token(TELEGRAM_BOT_TOKEN)
-        .post_init(post_init)
-        .post_shutdown(post_shutdown)
-        .build()
-    )
+def main():
+    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("events", handle_events_command))
@@ -646,59 +634,45 @@ async def main() -> None:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
     logger.info("Starting bot...")
-    
+
     if USE_WEBHOOK and WEBHOOK_URL:
         # Используем webhook для продакшена
         logger.info(f"Using webhook mode: {WEBHOOK_URL}{WEBHOOK_PATH}")
-        
+
         if not WEBHOOK_URL.startswith("https://"):
             logger.warning("Webhook URL should use HTTPS! Telegram requires secure connection.")
-        
-        async with app:
-            await app.start()
-            
-            # Настраиваем webhook (для HTTPS нужен reverse proxy типа nginx)
-            await app.bot.set_webhook(
-                url=f"{WEBHOOK_URL}{WEBHOOK_PATH}",
-                allowed_updates=["message", "callback_query"],
-                drop_pending_updates=True,
-            )
-            
-            # Запускаем webhook сервер (слушаем на localhost, SSL через nginx)
-            await app.updater.start_webhook(
-                listen="127.0.0.1",  # Только localhost, HTTPS через nginx
-                port=WEBHOOK_PORT,
-                url_path=WEBHOOK_PATH,
-                webhook_url=WEBHOOK_URL,
-            )
-            
-            logger.info(f"Webhook server started on http://127.0.0.1:{WEBHOOK_PORT}{WEBHOOK_PATH}")
-            logger.info("Make sure nginx is configured to proxy requests to this port.")
-            # Ожидаем остановки
-            await app.stop()
+
+        # run_webhook управляет жизненным циклом приложения
+        # Ensure an event loop is set for this thread (fixes Python versions
+        # where asyncio.get_event_loop() raises when no loop exists).
+        import asyncio
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        app.run_webhook(
+            listen="127.0.0.1",
+            port=WEBHOOK_PORT,
+            webhook_url=f"{WEBHOOK_URL}{WEBHOOK_PATH}",
+            url_path=WEBHOOK_PATH,
+            allowed_updates=["message", "callback_query"],
+            drop_pending_updates=True,
+        )
     else:
         # Используем polling для разработки/тестирования
         logger.info("Using polling mode")
-        
-        async with app:
-            await app.start()
-            await app.updater.start_polling(
-                allowed_updates=["message", "callback_query"],
-                drop_pending_updates=True,  # Игнорируем обновления, пока бот был офлайн
-            )
-            
-            logger.info("Polling started. Press Ctrl+C to stop.")
-            # Ожидаем остановки
-            await app.stop()
+        # Ensure an event loop is set for this thread (fixes Python versions
+        # where asyncio.get_event_loop() raises when no loop exists).
+        import asyncio
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        # run_polling управляет запуском и корректной остановкой апдейтера
+        app.run_polling(
+            allowed_updates=["message", "callback_query"],
+            drop_pending_updates=True,
+        )
 
 
 if __name__ == "__main__":
-    import asyncio
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        logger.info("Bot stopped by user")
-    except Exception as e:
-        logger.exception(f"Fatal error: {e}")
-        raise
+    main()
 
