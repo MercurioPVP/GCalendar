@@ -1,0 +1,17 @@
+[Unit]
+Description=Google Calendar Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USERNAME
+WorkingDirectory=/path/to/GCalendar
+Environment="PATH=/path/to/venv/bin"
+ExecStart=/path/to/venv/bin/python /path/to/GCalendar/bot.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
